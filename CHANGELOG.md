@@ -2,6 +2,17 @@
 
 All notable changes to Spell History will be documented in this file.
 
+## v1.4.2
+
+### Compatibility
+
+- Added interface support for WoW 12.1.7 and the 12.2.0 PTR.
+
+### Bug Fixes
+
+- The last animated spell icon now disappears when its animation ends.
+- Interrupted empowered casts now respect the interrupted-spell setting and appear only once.
+
 ## v1.4.1
 
 ### Bug Fixes
