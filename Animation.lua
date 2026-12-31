@@ -273,24 +273,13 @@ function Animation:StartUpdate()
     if animationActive then return end
     animationActive = true
 
-    animationFrame:SetScript("OnUpdate", function(self, elapsed)
-        if not SpellHistoryDB or SpellHistoryDB.animationEnabled == false then
-            animationActive = false
-            self:SetScript("OnUpdate", nil)
-            return
-        end
-
-        local now = GetTime()
-        if Animation:HasActiveAnimations(SpellHistory.history, now, SpellHistoryDB) then
-            SpellHistory:UpdateDisplay()
-        else
-            animationActive = false
-            self:SetScript("OnUpdate", nil)
-        end
+    animationFrame:SetScript("OnUpdate", function()
+        SpellHistory:UpdateDisplay()
     end)
 end
 
 function Animation:StopUpdate()
+    if not animationActive then return end
     animationActive = false
     animationFrame:SetScript("OnUpdate", nil)
 end

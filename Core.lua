@@ -328,9 +328,11 @@ function SpellHistory:UpdateDisplay()
         end
     end
 
-    -- Start animation update loop if needed
+    -- Redraw before stopping so the last expired icon is hidden.
     if Animation:HasActiveAnimations(self.history, now, SpellHistoryDB) then
         Animation:StartUpdate()
+    else
+        Animation:StopUpdate()
     end
 end
 
@@ -379,7 +381,6 @@ end
 --------------------------------------------------------------------------------
 local sentCasts = {}
 local recentCasts = {}
-local activeEmpowerGUID = nil
 
 local DEDUP_TIME = 2.0
 local CLEANUP_INTERVAL = 30
@@ -402,11 +403,6 @@ local function CleanupTracking()
             recentCasts[guid] = nil
         end
     end
-end
-
-local function MarkHandled(castGUID)
-    if not castGUID then return end
-    sentCasts[castGUID] = nil
 end
 
 --------------------------------------------------------------------------------
@@ -494,68 +490,52 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         return
     end
 
-    if event == "UNIT_SPELLCAST_SENT" then
-        local unit, target, castGUID, spellID = ...
-        if unit ~= "player" or not castGUID or not spellID then return end
+    local unit = ...
+    if issecretvalue(unit) or unit ~= "player" or not SpellHistoryDB then return end
 
-        sentCasts[castGUID] = { spellID = spellID, t = GetTime() }
+    if event == "UNIT_SPELLCAST_SENT" then
+        local _, _, castGUID, spellID = ...
+        if issecretvalue(castGUID) or issecretvalue(spellID) or not castGUID or not spellID then return end
+
+        sentCasts[castGUID] = { t = GetTime() }
         dbg(event, unit, castGUID, spellID, "SENT")
         CleanupTracking()
         return
     end
 
-    local unit, castGUID, spellID = ...
-    if unit ~= "player" or not SpellHistoryDB or not spellID then return end
+    local _, castGUID, spellID, complete = ...
+    if issecretvalue(castGUID) or issecretvalue(spellID) or not castGUID or not spellID then return end
 
     dbg(event, unit, castGUID, spellID)
 
-    local sent = castGUID and sentCasts[castGUID]
-    if not sent then
-        return
-    end
+    local sent = sentCasts[castGUID]
+    if not sent then return end
 
     if event == "UNIT_SPELLCAST_EMPOWER_START" then
-        activeEmpowerGUID = castGUID
+        sent.empowered = true
         return
     end
 
+    local interrupted
     if event == "UNIT_SPELLCAST_EMPOWER_STOP" then
-        local info = C_Spell.GetSpellInfo(spellID)
-        if info then
-            SpellHistory:AddSpell(spellID, info.name, info.iconID, false, castGUID)
-        end
-        MarkHandled(castGUID)
-        if activeEmpowerGUID == castGUID then activeEmpowerGUID = nil end
+        if issecretvalue(complete) then return end
+        interrupted = not complete
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        -- An empowered cast's result is reported by EMPOWER_STOP.
+        if sent.empowered then return end
+        interrupted = false
+    elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
+        interrupted = true
+    else
         return
     end
 
-    if event == "UNIT_SPELLCAST_SUCCEEDED" then
-        if activeEmpowerGUID == castGUID then
-            return
-        end
+    sentCasts[castGUID] = nil
+    if interrupted and not SpellHistoryDB.showInterrupted then return end
 
-        local info = C_Spell.GetSpellInfo(spellID)
-        if info then
-            SpellHistory:AddSpell(spellID, info.name, info.iconID, false, castGUID)
-        end
-        MarkHandled(castGUID)
-        return
-    end
-
-    if event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
-        if not SpellHistoryDB.showInterrupted then
-            MarkHandled(castGUID)
-            if activeEmpowerGUID == castGUID then activeEmpowerGUID = nil end
-            return
-        end
-
-        local info = C_Spell.GetSpellInfo(spellID)
-        if info then
-            SpellHistory:AddSpell(spellID, info.name, info.iconID, true, castGUID)
-        end
-        MarkHandled(castGUID)
-        if activeEmpowerGUID == castGUID then activeEmpowerGUID = nil end
-        return
+    local info = C_Spell.GetSpellInfo(spellID)
+    if info then
+        SpellHistory:AddSpell(spellID, info.name, info.iconID, interrupted, castGUID)
     end
 end)
 
